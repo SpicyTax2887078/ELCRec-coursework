@@ -1,0 +1,5 @@
+dataset,temperature,selection_metric,best_dev_NDCG20,best_epoch,epochs_run,early_stop_at,train_seconds,HR@5,NDCG@5,HR@10,NDCG@10,HR@20,NDCG@20
+Grocery_and_Gourmet_Food,1.0,dev NDCG@20,0.3587,5,44,44,682.7,0.3542,0.254,0.4476,0.2842,0.5552,0.3112
+Grocery_and_Gourmet_Food,0.2,dev NDCG@20,0.362,3,42,42,644.0,0.3614,0.2631,0.4507,0.2919,0.5593,0.3193
+MovieLens_1M,1.0,dev NDCG@20,0.6189,75,114,114,8495.2,0.6903,0.5242,0.8091,0.5629,0.9007,0.5863
+MovieLens_1M,0.2,dev NDCG@20,0.61,163,202,202,17923.4,0.6709,0.5124,0.7973,0.5536,0.8926,0.5779

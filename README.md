@@ -6,10 +6,10 @@ framework and compares it against two same-family sequential recommenders alread
 that framework, **SASRec** and **GRU4Rec**, on two of the framework's supported datasets,
 **Grocery_and_Gourmet_Food** and **MovieLens-1M**.
 
-The scope is the course requirement: reproduce the algorithm within the framework and analyse
-its end-to-end recommendation performance against the two baselines under one shared protocol.
-It is not a module-level study of ELCRec's auxiliary objectives, and no claim of that kind is
-made here.
+The project addresses the two course requirements: reproducing the algorithm within ReChorus, and
+analysing its recommendation performance against the two baselines on two datasets under one
+shared protocol. It is a whole-model comparison, not a module-level study of ELCRec's auxiliary
+objectives, and no claim of that kind is made.
 
 ## Project Overview
 
@@ -19,12 +19,11 @@ made here.
 | Baselines | SASRec, GRU4Rec (both shipped with ReChorus) |
 | Datasets | Grocery_and_Gourmet_Food, MovieLens-1M |
 | Framework | ReChorus, commit `c164ec4303cc20ddcfbd1b57de366a481811d1e5` |
-| Main experiments | 6 runs (2 datasets x 3 models), 6 test metrics each |
-| Supplementary | one temperature control on Grocery (kept separate, not part of the defaults) |
+| Formal experiments | 6 runs (2 datasets x 3 models), 6 test metrics each |
+| ELCRec temperature | selected per dataset on validation NDCG@20, fixed in `configs.py` |
 
-All six main runs use the same data split, candidate sets, training budget, early-stopping rule
-and evaluation code. The model is always selected on validation NDCG@20 and evaluated once on
-test.
+All six formal runs use the same data split, candidate sets, training budget, early-stopping rule
+and evaluation code. The model is always selected on validation NDCG@20 and evaluated once on test.
 
 ## ReChorus Integration
 
@@ -61,7 +60,7 @@ ranking loss:
 
 The masked views exist only during training, so inference uses the plain backbone. All three
 weight flags remain part of the model implementation and are exposed as command-line options;
-this project simply does not vary them.
+this project does not vary them.
 
 ## Installation
 
@@ -103,13 +102,31 @@ Shared by all three models: `epoch 300`, `early_stop 40`, `emb_size 64`, `histor
 SASRec and ELCRec share the Transformer trunk (`num_layers 2`, `num_heads 2`, `dropout 0.5`).
 GRU4Rec receives only the options it defines (`emb_size`, `hidden_size`).
 
-ELCRec-specific: `num_intents 256`, `temperature 1.0`, `cluster_weight 0.1`,
-`instance_weight 0.1`, `intent_weight 0.1`, `mask_rate 0.2`.
+ELCRec-specific: `num_intents 256`, `cluster_weight 0.1`, `instance_weight 0.1`,
+`intent_weight 0.1`, `mask_rate 0.2`, plus the dataset-specific temperature below.
 
-The epoch budget, the early-stopping patience, the temperature and the batch size follow the
-official ELCRec code. Grocery has no dataset-specific hyper-parameters in the paper, so the
-ELCRec-specific values above are the paper's reference configuration rather than values tuned
-for this dataset.
+### Temperature
+
+The temperature of the intent contrastive loss is a configuration, not a research question here.
+Two candidate values (1.0 and 0.2) were run per dataset with every other setting fixed, and the
+value with the higher **validation NDCG@20** was adopted; test metrics were never used to choose
+it. The choice is recorded in `configs.py` and in `results.csv` (`temperature` column), and the
+per-epoch record of the candidate runs is kept in `temperature_selection/`.
+
+| Dataset | tau=1.0 dev NDCG@20 | tau=0.2 dev NDCG@20 | Adopted |
+| --- | ---: | ---: | ---: |
+| Grocery | 0.3587 (epoch 5) | **0.3620 (epoch 3)** | **0.2** |
+| MovieLens-1M | **0.6189 (epoch 75)** | 0.6100 (epoch 163) | **1.0** |
+
+The two datasets disagree: tau=0.2 is better on Grocery but worse on MovieLens-1M, so no single
+value is adopted globally. This port normalises representations before the contrastive logits, so
+the temperature controls the effective dynamic range of a bounded similarity rather than of a
+dot product, and how much that helps depends on the dataset.
+
+![Temperature selection](temperature_selection/temperature_selection.png)
+
+Both candidates' validation curves are in `temperature_selection/temperature_history.csv`; the
+dotted horizontal lines mark each curve's best value.
 
 ## Running Experiments
 
@@ -117,13 +134,16 @@ for this dataset.
 export PYTHON=python3        # interpreter used for every run
 export GPU=0                 # first GPU
 export GPU_B=0               # second GPU; set different from GPU to run both datasets in parallel
-bash scripts/run_all.sh      # 6 main runs -> results.csv + training_history.csv -> figures
+bash scripts/run_all.sh      # 6 formal runs -> results.csv + training_history.csv -> figures
 ```
 
 `run_all.sh` runs the Grocery jobs, the MovieLens-1M jobs, then `extract_results.py` and
 `make_plots.py`. With `GPU_B` equal to `GPU` the two datasets run one after another; with a
 different value they run concurrently and the script fails if either side fails. `LOG_DIR`
 selects where the logs go and is passed through to the extraction step.
+
+The ELCRec temperature is read from `configs.py` by both run scripts, so the formal runs always
+use the recorded configuration; the baselines never receive ELCRec-only flags.
 
 Individual stages:
 
@@ -132,6 +152,14 @@ bash scripts/run_grocery.sh      # Grocery: ELCRec, SASRec, GRU4Rec
 bash scripts/run_movielens.sh    # MovieLens-1M: ELCRec, SASRec, GRU4Rec
 python extract_results.py        # logs -> results.csv, training_history.csv
 python make_plots.py             # CSV -> figures/
+```
+
+To re-run the temperature candidates (optional, for auditing the configuration):
+
+```bash
+bash scripts/run_temperature.sh          # tau=0.2 on both datasets
+python compare_temperature.py            # -> temperature_selection/*.csv
+python make_plots.py --include-temperature
 ```
 
 `extract_results.py` writes its CSVs only when all six logs are present; otherwise it leaves the
@@ -143,90 +171,57 @@ committed results untouched, so a fresh clone without logs keeps the released nu
 Test metrics on the sampled-ranking protocol. The model is selected on validation NDCG@20 and
 then evaluated once on test; seed 0. Bold marks the best value of each metric within a dataset.
 
-| Dataset | Model | HR@5 | NDCG@5 | HR@10 | NDCG@10 | HR@20 | NDCG@20 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grocery | ELCRec (tau=0.2) | **0.3614** | **0.2631** | **0.4507** | **0.2919** | 0.5593 | **0.3193** |
+| Grocery | SASRec | 0.3557 | 0.2609 | 0.4502 | 0.2914 | 0.5587 | 0.3187 |
 | Grocery | GRU4Rec | 0.3394 | 0.2456 | 0.4404 | 0.2783 | **0.5707** | 0.3111 |
-| Grocery | SASRec | **0.3557** | **0.2609** | **0.4502** | **0.2914** | 0.5587 | **0.3187** |
-| Grocery | ELCRec | 0.3542 | 0.2540 | 0.4476 | 0.2842 | 0.5552 | 0.3112 |
-| MovieLens-1M | GRU4Rec | 0.6620 | 0.4990 | 0.7909 | 0.5409 | 0.8903 | 0.5662 |
+| MovieLens-1M | ELCRec (tau=1.0) | **0.6903** | 0.5242 | **0.8091** | 0.5629 | 0.9007 | 0.5863 |
 | MovieLens-1M | SASRec | 0.6845 | **0.5253** | 0.8086 | **0.5657** | **0.9017** | **0.5894** |
-| MovieLens-1M | ELCRec | **0.6903** | 0.5242 | **0.8091** | 0.5629 | 0.9007 | 0.5863 |
+| MovieLens-1M | GRU4Rec | 0.6620 | 0.4990 | 0.7909 | 0.5409 | 0.8903 | 0.5662 |
 
 ![Test performance](figures/results.png)
 
-What the numbers show:
+**Grocery.** ELCRec at tau=0.2 leads five of the six metrics: HR@5 0.3614 against 0.3557 for
+SASRec, and NDCG@20 0.3193 against 0.3187. Its margin over SASRec is small (+1.7% relative on
+HR@5, +0.2% on NDCG@20), and SASRec stays within 0.0006 of it on HR@20. GRU4Rec has the highest
+HR@20 (0.5707) but is last on every NDCG metric. ELCRec is clearly ahead of GRU4Rec on the
+position-weighted metrics.
 
-* On Grocery, SASRec leads five of six metrics and takes NDCG@20 at 0.3187 against 0.3112 for
-  ELCRec; GRU4Rec has the highest HR@20 (0.5707). ELCRec does not lead any metric here, although
-  it stays within 0.007 of SASRec on NDCG@20.
-* On MovieLens-1M, ELCRec has the highest HR@5 (0.6903) and HR@10 (0.8091), while SASRec leads
-  NDCG@5, NDCG@10, HR@20 and NDCG@20, taking NDCG@20 at 0.5894 against 0.5863 for ELCRec.
-* ELCRec is ahead of GRU4Rec on most metrics of both datasets, but the margins are small.
+**MovieLens-1M.** ELCRec at tau=1.0 leads HR@5 (0.6903) and HR@10 (0.8091) but not the NDCG
+metrics: SASRec takes NDCG@5 (0.5253), NDCG@10 (0.5657) and NDCG@20 (0.5894 against 0.5863 for
+ELCRec). The two are level within 0.003 on NDCG@20, so neither can be called better here. Both
+Transformer models are ahead of GRU4Rec across the board.
 
-Taken together, the ported ELCRec matches the sequential baselines rather than beating them, and
-it does not lead on the primary selection metric NDCG@20 on either dataset. These differences are
-all small and come from a single seed.
+Overall, ELCRec is competitive with SASRec rather than uniformly superior: it leads most metrics
+on Grocery and only the two HR metrics on MovieLens-1M, and the gaps in either direction are small
+relative to what a single seed can resolve.
 
 ## Training Curves
 
-Validation NDCG@20 and training loss per epoch, from `training_history.csv` (630 per-epoch
-records across the six main runs):
+Validation NDCG@20 and training loss per epoch, from `training_history.csv`:
 
 | Grocery | MovieLens-1M |
 | --- | --- |
 | ![Grocery](figures/training_Grocery_and_Gourmet_Food.png) | ![MovieLens](figures/training_MovieLens_1M.png) |
 
-Best validation NDCG@20 is reached at epoch 5 for ELCRec, 9 for SASRec and 75 for GRU4Rec on
-Grocery, and at epoch 75, 160 and 72 respectively on MovieLens-1M. The number of epochs differs
-markedly between methods. The masking views make an ELCRec epoch roughly 2.8x more expensive than
+Validation NDCG@20 and training loss per epoch, from `training_history.csv` (628 per-epoch
+records across the six formal runs):
+
+| Grocery | MovieLens-1M |
+| --- | --- |
+| ![Grocery](figures/training_Grocery_and_Gourmet_Food.png) | ![MovieLens](figures/training_MovieLens_1M.png) |
+
+Best validation NDCG@20 and the epoch it was reached at:
+
+| Dataset | ELCRec | SASRec | GRU4Rec |
+| --- | ---: | ---: | ---: |
+| Grocery | 0.3620 (epoch 3) | 0.3586 (epoch 9) | 0.3522 (epoch 75) |
+| MovieLens-1M | 0.6189 (epoch 75) | 0.6199 (epoch 160) | 0.6067 (epoch 72) |
+
+The number of epochs needed differs markedly: ELCRec peaks within a few epochs on Grocery,
+whereas on MovieLens-1M all three models keep improving for tens of epochs before the 40-epoch
+patience expires. ELCRec's masking views make each of its epochs roughly 2.8x more expensive than
 a SASRec epoch. The best-epoch counts describe the learning process and are not evidence of a
-training-cost advantage.
-
-## Supplementary Experiment: Temperature Comparison
-
-This is a separate single-variable control, not part of the default pipeline and not part of the
-main results above. This port L2-normalises behaviour representations and intent centres before
-computing cosine-based contrastive logits, so the contrastive logits are bounded in [-1, 1]; the
-temperature regime that suits a dot-product objective therefore does not carry over directly.
-The control repeats the **Grocery ELCRec** run with `--temperature 0.2` instead of `1.0`; the
-other 27 effective settings are identical.
-
-```bash
-# run the control (writes logs/temperature/ by default)
-export GPU=0
-bash scripts/run_temperature.sh
-
-# rebuild its CSV from the logs it wrote
-python compare_temperature.py
-
-# redraw its figure (skipped unless asked for)
-python make_plots.py --include-temperature
-```
-
-| Metric | temperature 1.0 | temperature 0.2 |
-| --- | ---: | ---: |
-| Best validation NDCG@20 | 0.3587 | **0.3620** |
-| Best validation HR@20 | 0.6086 | 0.6085 |
-| Best epoch | 5 | 3 |
-| Test HR@5 | 0.3542 | 0.3614 |
-| Test NDCG@5 | 0.2540 | 0.2631 |
-| Test HR@10 | 0.4476 | 0.4507 |
-| Test NDCG@10 | 0.2842 | 0.2919 |
-| Test HR@20 | 0.5552 | 0.5593 |
-| Test NDCG@20 | 0.3112 | **0.3193** |
-
-![Temperature curves](temperature_comparison/temperature_curves.png)
-
-All six test metrics are higher at temperature 0.2, and the relative gain is larger for NDCG than
-for HR at every cutoff, so the change concerns the ranking position of relevant items rather
-than the number of positives retrieved. The validation side is consistent: NDCG@20 rises while
-HR@20 stays flat.
-
-This is **one control run on one dataset at one seed**, and the control ran on a different GPU
-from the archived temperature-1.0 run. It is a targeted check that the temperature is coupled to
-the similarity scale of this particular normalised implementation, not a temperature sensitivity
-analysis, and it carries no statistical claim. Temperature 0.2 for MovieLens-1M was not run, and
-these numbers never replace `results.csv`.
+training-cost or efficiency advantage.
 
 ## Reproducibility Notes
 
@@ -236,11 +231,14 @@ these numbers never replace `results.csv`.
   Absolute scores are therefore not comparable with full-ranking numbers reported elsewhere.
 * **Framework port, not the original code.** This implementation follows the ELCRec idea but
   differs from the authors' release in its augmentation operators, pseudo-label schedule, pooled
-  representation and loss conventions; it also uses ReChorus's ranking loss and its per-stage
+  representation and loss conventions; it also uses ReChorus's ranking loss and its per-batch
   cluster handling instead of the official trainer. The numbers characterise this port.
-* **Scope of the validation.** The main experiment compares whole models on end-to-end
-  recommendation performance. It does not isolate the contribution of the individual auxiliary
-  objectives, so no module-level effectiveness claim is made.
+* **Scope of the validation.** The comparison covers whole models on end-to-end recommendation
+  performance. It does not isolate the contribution of the individual auxiliary objectives, so no
+  module-level effectiveness claim is made.
+* **Temperature choice.** One candidate value per dataset was added on top of the default, chosen
+  on a single validation split at one seed. It is a configuration decision, not a sensitivity
+  analysis.
 * **Re-running** produces new logs and CSVs from your own run; the committed ones are the archived
   reference results.
 

@@ -1,13 +1,13 @@
 """Regenerate the figures in this repository from the committed CSV files.
 
 No training logs are required: all inputs live under the repository root.
-    results.csv                                      main experiments
-    training_history.csv                             per-epoch training history
-    temperature_comparison/temperature_comparison.csv   supplementary experiment
-    temperature_comparison/temperature_history.csv      supplementary experiment
+    results.csv                                         main experiments
+    training_history.csv                                per-epoch training history
+    temperature_selection/temperature_selection.csv     ELCRec temperature selection
+    temperature_selection/temperature_history.csv       per-epoch curves of that check
 
 By default only the main-experiment figures are drawn. Pass --include-temperature
-to also redraw the supplementary temperature comparison figure.
+to also redraw the temperature-selection figure.
 """
 import argparse
 from pathlib import Path
@@ -19,7 +19,7 @@ import pandas as pd
 
 BASE = Path(__file__).resolve().parent
 FIGDIR = BASE / 'figures'
-TMPDIR = BASE / 'temperature_comparison'
+TMPDIR = BASE / 'temperature_selection'
 METRICS = ['HR@5', 'NDCG@5', 'HR@10', 'NDCG@10', 'HR@20', 'NDCG@20']
 
 plt.rcParams.update({
@@ -67,32 +67,34 @@ def curves(history):
         plt.close(fig)
 
 
-def temperature_curves(comparison, history):
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.2))
-    for name, sub in history.groupby('experiment', sort=False):
-        sub = sub.sort_values('epoch')
-        axes[0].plot(sub.epoch, sub.dev_NDCG20, label=name)
-        axes[1].plot(sub.epoch, sub.loss, label=name)
-    for best_epoch in comparison['best_epoch']:
-        axes[0].axvline(best_epoch, ls='--', lw=0.9, alpha=0.6)
-    axes[0].set_xlabel('epoch')
-    axes[0].set_ylabel('dev NDCG@20')
-    axes[0].set_title('Validation NDCG@20')
-    axes[1].set_xlabel('epoch')
-    axes[1].set_ylabel('train loss')
-    axes[1].set_title('Training loss')
-    for ax in axes:
+def temperature_curves(selection, history):
+    """Validation NDCG@20 of each candidate temperature, one panel per dataset."""
+    datasets = list(dict.fromkeys(selection['dataset']))
+    fig, axes = plt.subplots(1, len(datasets), figsize=(5.8 * len(datasets), 4.0))
+    if len(datasets) == 1:
+        axes = [axes]
+    for ax, ds in zip(axes, datasets):
+        sub = history[history.dataset == ds]
+        for tau, frame in sub.groupby('temperature', sort=False):
+            frame = frame.sort_values('epoch')
+            ax.plot(frame.epoch, frame.dev_NDCG20, label='tau=%s' % tau)
+        for tau, best in zip(selection[selection.dataset == ds]['temperature'],
+                             selection[selection.dataset == ds]['best_dev_NDCG20']):
+            ax.axhline(best, ls=':', lw=0.9, alpha=0.5)
+        ax.set_xlabel('epoch')
+        ax.set_ylabel('validation NDCG@20')
+        ax.set_title(ds)
         ax.legend()
-    fig.suptitle('Grocery ELCRec: temperature 1.0 vs 0.2 (dashed = best epoch)')
+    fig.suptitle('ELCRec temperature selection on validation NDCG@20')
     fig.tight_layout()
-    fig.savefig(TMPDIR / 'temperature_curves.png', bbox_inches='tight')
+    fig.savefig(TMPDIR / 'temperature_selection.png', bbox_inches='tight')
     plt.close(fig)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--include-temperature', action='store_true',
-                        help='also redraw the supplementary temperature figure')
+                        help='also redraw the temperature-selection figure')
     args = parser.parse_args()
 
     FIGDIR.mkdir(exist_ok=True)
@@ -101,11 +103,11 @@ def main():
     print('main figures written to', FIGDIR)
 
     if args.include_temperature:
-        comp_path = TMPDIR / 'temperature_comparison.csv'
+        sel_path = TMPDIR / 'temperature_selection.csv'
         hist_path = TMPDIR / 'temperature_history.csv'
-        if comp_path.exists() and hist_path.exists():
-            temperature_curves(pd.read_csv(comp_path), pd.read_csv(hist_path))
-            print('temperature figure written to', TMPDIR)
+        if sel_path.exists() and hist_path.exists():
+            temperature_curves(pd.read_csv(sel_path), pd.read_csv(hist_path))
+            print('temperature-selection figure written to', TMPDIR)
         else:
             print('temperature CSVs not found, skipped temperature figure')
 
