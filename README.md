@@ -50,7 +50,8 @@ pip install -r requirements.txt
 ## Data
 
 * **Grocery_and_Gourmet_Food** ships with ReChorus (`ReChorus/data/Grocery_and_Gourmet_Food/`).
-  No preparation needed. 14,681 users, 8,713 items, 151,254 interactions.
+  No preparation needed. 14,681 users, 8,713 items; 121,892 training interactions,
+  14,681 validation and 14,681 test records.
 * **MovieLens-1M** must be built from the raw GroupLens ratings:
 
 ```bash
@@ -117,18 +118,27 @@ and then evaluated once on test. Seed 0.
 
 | Dataset | Model | HR@5 | NDCG@5 | HR@10 | NDCG@10 | HR@20 | NDCG@20 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Grocery | SASRec | **0.3557** | **0.2609** | **0.4502** | **0.2914** | **0.5587** | **0.3187** |
+| Grocery | GRU4Rec | 0.3394 | 0.2456 | 0.4404 | 0.2783 | **0.5707** | 0.3111 |
+| Grocery | SASRec | 0.3557 | 0.2609 | 0.4502 | 0.2914 | 0.5587 | 0.3187 |
 | Grocery | ELCRec (tau=1.0) | 0.3542 | 0.2540 | 0.4476 | 0.2842 | 0.5552 | 0.3112 |
-| Grocery | GRU4Rec | 0.3394 | 0.2456 | 0.4404 | 0.2783 | 0.5707 | 0.3111 |
-| MovieLens-1M | SASRec | 0.6845 | 0.5253 | 0.8086 | 0.5657 | 0.9017 | **0.5894** |
-| MovieLens-1M | ELCRec (tau=1.0) | **0.6903** | 0.5242 | **0.8091** | 0.5629 | 0.9007 | 0.5863 |
+| Grocery | ELCRec (tau=0.2) | **0.3614** | **0.2631** | **0.4507** | **0.2919** | 0.5593 | **0.3193** |
 | MovieLens-1M | GRU4Rec | 0.6620 | 0.4990 | 0.7909 | 0.5409 | 0.8903 | 0.5662 |
+| MovieLens-1M | SASRec | 0.6845 | **0.5253** | 0.8086 | **0.5657** | **0.9017** | **0.5894** |
+| MovieLens-1M | ELCRec (tau=1.0) | **0.6903** | 0.5242 | **0.8091** | 0.5629 | 0.9007 | 0.5863 |
 
 ![Test performance](figures/results.png)
 
-Under this port's protocol SASRec slightly outperforms ELCRec on both datasets; ELCRec is
-consistently ahead of GRU4Rec. The gap is small (2.4% relative on NDCG@20 for Grocery,
-0.5% for MovieLens-1M) and, with a single seed, is not evidence of a significant difference.
+The figure and the tau=1.0 rows come from `results.csv`; the tau=0.2 row comes from
+`temperature_comparison/temperature_comparison.csv`. Grocery uses GPU 0 in the archived run
+and the tau=0.2 control used GPU 7.
+
+On Grocery the temperature-adapted ELCRec (tau=0.2) takes the highest HR@5, NDCG@5, HR@10,
+NDCG@10 and NDCG@20, with NDCG@20 at 0.3193 against 0.3187 for SASRec. On MovieLens-1M,
+which was not re-run at tau=0.2, ELCRec at tau=1.0 leads on HR@5 and HR@10 (0.6903 and 0.8091)
+while SASRec leads on NDCG@20 (0.5894 against 0.5863). At the single fixed temperature 1.0 and
+this sampled-ranking protocol the intent-augmented model is level with, not clearly ahead of,
+the sequential baselines; the temperature adaptation reported below is what moves it to the
+front on Grocery. None of these gaps, all of which are small, is backed by a variance estimate.
 
 ## Temperature adaptation
 
@@ -151,11 +161,24 @@ A single-variable control repeats the Grocery ELCRec run with `--temperature 0.2
 
 ![Temperature curves](temperature_comparison/temperature_curves.png)
 
-Lowering the temperature raises validation NDCG@20 while leaving HR@20 flat, which is the
-pattern expected from a sharper softmax that up-weights hard negatives rather than changing
-how many positives are retrieved. The effect is small and rests on a single seed; it supports
-"tau=0.2 is no worse than 1.0" and not a claim of a significant improvement. MovieLens-1M was
-not re-run at tau=0.2.
+All six test metrics improve (NDCG@5 +3.58%, NDCG@10 +2.71%, NDCG@20 +2.60%), and the
+relative gain is larger for NDCG than for HR at every cutoff, so the benefit is a better
+ranking position for relevant items rather than a change in how many positives are retrieved.
+This is consistent with the validation side, where NDCG@20 rises while HR@20 stays flat.
+
+The mechanism is the similarity scale. Because this port L2-normalises representations, the
+contrastive logits live in [-1, 1], so the temperature regime that suits a dot-product
+objective does not carry over directly. For M = 256 candidate classes with the positive at
+similarity 1 and negatives at -1, the positive probability is bounded by
+1 / (1 + (M-1)·exp(-2/tau)): about 2.82% at tau=1.0 and 98.86% at tau=0.2. The effective
+dynamic range of the normalised similarity is therefore set by the temperature, which is why
+retuning it changes the ranking behaviour while the encoder and inference path stay fixed.
+The bound describes extreme scores only and is not evidence that training reaches that state.
+
+The effect rests on a single seed, and the control ran on a different GPU from the archived
+tau=1.0 run. It supports "tau=0.2 is better suited to this normalised implementation" as a
+practical observation, not a claim of statistical significance. MovieLens-1M was not re-run at
+tau=0.2.
 
 ## Ablation
 
@@ -171,20 +194,30 @@ change. The full ELCRec row reuses the main experiment.
 
 ![Grocery ablation](figures/ablation.png)
 
-The auxiliary objectives bring no gain in this configuration: the recommendation-only
-backbone scores highest. As above, this is a single-seed result at one fixed configuration
-(`num_intents 256` was not tuned on Grocery).
+At the fixed temperature 1.0 the auxiliary objectives bring no gain: the recommendation-only
+backbone scores highest, at NDCG@20 0.3223 against 0.3162 (B+ELCM), 0.3122 (B+ICL) and 0.3112
+(ELCRec). This ablation measures the objective configuration under one fixed weighting and
+temperature; the temperature study above adjusts the full model only, and with tau=0.2 the
+full model reaches 0.3193, narrowing the gap to B from 0.0111 to 0.0030. The two experiments
+answer different questions, so neither isolates the individual contribution of ELCM or ICL.
+As above, this is a single-seed result at one fixed configuration (`num_intents 256` was not
+tuned on Grocery).
 
 ## Training curves
 
-Validation NDCG@20 and training loss per epoch, from `training_history.csv`:
+Validation NDCG@20 and training loss per epoch, from `training_history.csv` (630 per-epoch
+records across the six main runs):
 
 | Grocery | MovieLens-1M |
 | --- | --- |
 | ![Grocery](figures/training_Grocery_and_Gourmet_Food.png) | ![MovieLens](figures/training_MovieLens_1M.png) |
 
-ELCRec peaks within a few epochs on Grocery and around epoch 75 on MovieLens-1M; the masking
-views make each ELCRec epoch roughly 2.8x more expensive than a SASRec epoch.
+Best validation NDCG@20 on Grocery is 0.3587 for ELCRec and 0.3586 for SASRec, at epochs 5
+and 9; on MovieLens-1M the two coincide at 0.6189 and 0.6199, at epochs 75 and 160. The
+number of epochs differs markedly between methods. The masking views make each ELCRec epoch
+roughly 2.8x more expensive than a SASRec epoch. These curves come from the tau=1.0 archived
+runs only; the tau=0.2 control is plotted separately above. Best-epoch counts describe the
+learning process and are not evidence of a training-cost or efficiency advantage.
 
 ## Reproduction status
 
@@ -229,4 +262,4 @@ so these numbers characterise this port rather than the published method.
   [MovieLens-1M](https://grouplens.org/datasets/movielens/1m/) (GroupLens).
 
 Released under the MIT License; see [LICENSE](LICENSE). The course report is in
-[REPORT.md](REPORT.md).
+[REPORT.pdf](REPORT.pdf).
