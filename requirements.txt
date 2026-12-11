@@ -1,0 +1,10 @@
+# Verified with Python 3.12.12, torch 2.4.1+cu124 (CUDA 12.4).
+# ReChorus also imports scipy, scikit-learn and PyYAML.
+torch>=2.0
+numpy
+pandas
+matplotlib
+tqdm
+scipy
+scikit-learn
+PyYAML
