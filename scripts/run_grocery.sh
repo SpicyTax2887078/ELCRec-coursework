@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Main experiments + ablations on Grocery_and_Gourmet_Food.
+# Main experiments on Grocery_and_Gourmet_Food (ELCRec, SASRec, GRU4Rec).
 # Env: PYTHON (default python3), GPU (default 0), RECHORUS_DIR, LOG_DIR
 set -euo pipefail
 
@@ -40,8 +40,4 @@ run() {
 run ELCRec  "" main_${DS}_ELCRec
 run SASRec  "" main_${DS}_SASRec
 run GRU4Rec "" main_${DS}_GRU4Rec
-# Ablations (full ELCRec reuses the main run above)
-run ELCRec "--cluster_weight 0 --instance_weight 0 --intent_weight 0"        ablation_${DS}_B
-run ELCRec "--cluster_weight 0 --instance_weight 0.1 --intent_weight 0.1"    ablation_${DS}_B_ICL
-run ELCRec "--cluster_weight 0.1 --instance_weight 0 --intent_weight 0"      ablation_${DS}_B_ELCM
 echo GROCERY_DONE

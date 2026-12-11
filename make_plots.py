@@ -1,11 +1,15 @@
-"""Regenerate every figure in this repository from the committed CSV files.
+"""Regenerate the figures in this repository from the committed CSV files.
 
 No training logs are required: all inputs live under the repository root.
-    results.csv                              main experiments
-    ablation.csv                             Grocery ablations
-    training_history.csv                     per-epoch training history
-    temperature_comparison/temperature_history.csv   temperature control
+    results.csv                                      main experiments
+    training_history.csv                             per-epoch training history
+    temperature_comparison/temperature_comparison.csv   supplementary experiment
+    temperature_comparison/temperature_history.csv      supplementary experiment
+
+By default only the main-experiment figures are drawn. Pass --include-temperature
+to also redraw the supplementary temperature comparison figure.
 """
+import argparse
 from pathlib import Path
 
 import matplotlib
@@ -41,24 +45,6 @@ def metric_bar(results):
     fig.suptitle('Test performance (sampled ranking, 1 positive + 99 negatives)')
     fig.tight_layout()
     fig.savefig(FIGDIR / 'results.png', bbox_inches='tight')
-    plt.close(fig)
-
-
-def ablation_bar(ablation):
-    order = ['B', 'B+ICL', 'B+ELCM', 'ELCRec']
-    sub = ablation.set_index('variant').loc[order]
-    fig, ax = plt.subplots(figsize=(7.2, 4.2))
-    x = range(len(METRICS))
-    w = 0.2
-    for i, v in enumerate(order):
-        ax.bar([j + i * w for j in x], sub.loc[v, METRICS].values, w, label=v)
-    ax.set_xticks([j + 1.5 * w for j in x])
-    ax.set_xticklabels(METRICS, rotation=30)
-    ax.set_title('Grocery ablation (test metrics)')
-    ax.set_ylim(0, sub[METRICS].values.max() * 1.18)
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(FIGDIR / 'ablation.png', bbox_inches='tight')
     plt.close(fig)
 
 
@@ -104,23 +90,24 @@ def temperature_curves(comparison, history):
 
 
 def main():
-    FIGDIR.mkdir(exist_ok=True)
-    TMPDIR.mkdir(exist_ok=True)
-    results = pd.read_csv(BASE / 'results.csv')
-    ablation = pd.read_csv(BASE / 'ablation.csv')
-    history = pd.read_csv(BASE / 'training_history.csv')
-    metric_bar(results)
-    ablation_bar(ablation)
-    curves(history)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--include-temperature', action='store_true',
+                        help='also redraw the supplementary temperature figure')
+    args = parser.parse_args()
 
-    comp_path = TMPDIR / 'temperature_comparison.csv'
-    hist_path = TMPDIR / 'temperature_history.csv'
-    if comp_path.exists() and hist_path.exists():
-        temperature_curves(pd.read_csv(comp_path), pd.read_csv(hist_path))
-        print('temperature curves written')
-    else:
-        print('temperature CSVs not found, skipped temperature figure')
-    print('figures written to', FIGDIR, 'and', TMPDIR)
+    FIGDIR.mkdir(exist_ok=True)
+    metric_bar(pd.read_csv(BASE / 'results.csv'))
+    curves(pd.read_csv(BASE / 'training_history.csv'))
+    print('main figures written to', FIGDIR)
+
+    if args.include_temperature:
+        comp_path = TMPDIR / 'temperature_comparison.csv'
+        hist_path = TMPDIR / 'temperature_history.csv'
+        if comp_path.exists() and hist_path.exists():
+            temperature_curves(pd.read_csv(comp_path), pd.read_csv(hist_path))
+            print('temperature figure written to', TMPDIR)
+        else:
+            print('temperature CSVs not found, skipped temperature figure')
 
 
 if __name__ == '__main__':

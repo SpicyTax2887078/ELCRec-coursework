@@ -1,9 +1,12 @@
-"""Parse ReChorus training logs into results.csv, ablation.csv and training_history.csv.
+"""Parse ReChorus training logs into results.csv and training_history.csv.
 
 The committed CSVs are the released reference results. This script only overwrites
-them after re-training: if any log required for a table is missing, that table is
+them after re-training: if any log required for a table is missing, the tables are
 left untouched and a warning is printed, so a fresh clone without logs keeps the
 released numbers intact.
+
+--log-dir must point at the directory that scripts/run_*.sh wrote, i.e. the same
+value as LOG_DIR in those scripts (scripts/run_all.sh passes it through).
 """
 import argparse
 import re
@@ -21,12 +24,6 @@ MAIN_RUNS = [
     ('MovieLens_1M', 'main_MovieLens_1M_ELCRec', 'ELCRec'),
     ('MovieLens_1M', 'main_MovieLens_1M_SASRec', 'SASRec'),
     ('MovieLens_1M', 'main_MovieLens_1M_GRU4Rec', 'GRU4Rec'),
-]
-ABLATIONS = [
-    ('B', 0.0, 0.0, 0.0, 'ablation_Grocery_and_Gourmet_Food_B'),
-    ('B+ICL', 0.0, 0.1, 0.1, 'ablation_Grocery_and_Gourmet_Food_B_ICL'),
-    ('B+ELCM', 0.1, 0.0, 0.0, 'ablation_Grocery_and_Gourmet_Food_B_ELCM'),
-    ('ELCRec', 0.1, 0.1, 0.1, 'main_Grocery_and_Gourmet_Food_ELCRec'),
 ]
 EPOCH_RE = re.compile(
     r'Epoch\s+(\d+)\s+loss=([\d.eE+-]+)\s+\[([\d.]+) s\]\s+'
@@ -97,25 +94,8 @@ def main():
         pd.DataFrame(hist).to_csv(out_dir / 'training_history.csv', index=False)
         print('wrote results.csv and training_history.csv (%d epoch rows)' % len(hist))
 
-    missing_ab = [tag for _, _, _, _, tag in ABLATIONS
-                  if not (log_dir / (tag + '.log')).exists()]
-    if missing_ab:
-        print('WARNING: missing ablation logs for %s' % ', '.join(missing_ab),
-              file=sys.stderr)
-        print('Existing ablation.csv left unchanged.', file=sys.stderr)
-    else:
-        ab_rows = []
-        for name, cw, iw, tw, tag in ABLATIONS:
-            epochs, best, stop_epoch, test = parse_run(log_dir / (tag + '.log'))
-            ab_rows.append(dict(variant=name, cluster_weight=cw, instance_weight=iw,
-                                intent_weight=tw, best_epoch=best, epochs_run=len(epochs),
-                                early_stop_at=stop_epoch, **test))
-        pd.DataFrame(ab_rows).to_csv(out_dir / 'ablation.csv', index=False)
-        print('wrote ablation.csv')
-
     print('results:', out_dir / 'results.csv')
     print('history:', out_dir / 'training_history.csv')
-    print('ablation:', out_dir / 'ablation.csv')
 
 
 if __name__ == '__main__':
