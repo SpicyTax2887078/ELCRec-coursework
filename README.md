@@ -128,7 +128,7 @@ CSV 结果位于 `results/official/official_comparison_results.csv`、`official_
 - **Sports 和 Beauty 上收益最明显**；
 - **ELCM 单独使用收益有限**。
 
-完整结果（包括全部四个数据集）保存在 `results/official/ablation_official_results.csv` 与 `ablation_official_training_history.csv`。
+
 
 ## 结论
 
