@@ -1,0 +1,15 @@
+# Framework checkout created by setup.sh
+/ReChorus/
+
+# Training artifacts (logs, checkpoints) are never published
+/logs/
+/checkpoints/
+*.pt
+*.pth
+
+# Downloaded archives and caches
+*.zip
+__pycache__/
+*.pyc
+.DS_Store
+nohup.out
